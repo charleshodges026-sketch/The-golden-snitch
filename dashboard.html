@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DroneRF — Unified RF Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet" />
+
+<style>
+/* ── Reset & Root ─────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg0:      #060a0f;
+  --bg1:      #0c1420;
+  --bg2:      #0f1c2e;
+  --bg3:      #162035;
+  --border:   #1e3352;
+  --green:    #00ff88;
+  --green-d:  #00c96a;
+  --cyan:     #00d4ff;
+  --amber:    #ffb000;
+  --red:      #ff3b5c;
+  --purple:   #b060ff;
+  --text:     #c8ddf0;
+  --text-dim: #4a6a8a;
+  --panel-h:  38px;
+}
+
+body {
+  background: var(--bg0);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 14px;
+  min-height: 100vh;
+  overflow-x: hidden;
+  cursor: crosshair;
+}
+
+/* scanline overlay */
+body::after {
+  content: '';
+  position: fixed; inset: 0; pointer-events: none; z-index: 9999;
+  background: repeating-linear-gradient(
+    0deg, transparent, transparent 2px,
+    rgba(0,0,0,0.04) 2px, rgba(0,0,0,0.04) 4px
+  );
+}
+
+/* ── Scrollbar ────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--bg1); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* ── Header ──────────────────────────────────────────────── */
+header {
+  position: sticky; top: 0; z-index: 100;
+  background: var(--bg1);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 24px;
+  padding: 0 24px;
+  height: 56px;
+}
+
+.logo {
+  font-family: 'Orbitron', monospace;
+  font-size: 18px; font-weight: 900;
+  letter-spacing: 4px;
+  color: var(--cyan);
+  text-shadow: 0 0 20px var(--cyan);
+  flex-shrink: 0;
+}
+
+.logo span { color: var(--green); }
+
+.header-stats {
+  display: flex; gap: 28px; flex: 1;
+}
+
+.hstat {
+  display: flex; flex-direction: column;
+  line-height: 1.1;
+}
+.hstat-val {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 18px;
+  color: var(--green);
+  text-shadow: 0 0 12px var(--green-d);
+}
+.hstat-val.warn { color: var(--amber); text-shadow: 0 0 12px var(--amber); }
+.hstat-val.alert { color: var(--red);   text-shadow: 0 0 12px var(--red); }
+.hstat-label { font-size: 10px; color: var(--text-dim); letter-spacing: 2px; text-transform: uppercase; }
+
+.conn-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--red); margin-right: 6px;
+  display: inline-block;
+  transition: background .4s;
+}
+.conn-dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1}50%{opacity:.4} }
+
+.conn-status { font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--text-dim); display: flex; align-items: center; }
+
+/* ── Layout ──────────────────────────────────────────────── */
+.app {
+  display: grid;
+  grid-template-columns: 320px 1fr 280px;
+  grid-template-rows: auto 1fr;
+  height: calc(100vh - 56px);
+  gap: 0;
+}
+
+/* ── Panel base ──────────────────────────────────────────── */
+.panel {
+  background: var(--bg1);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.panel.right { border-right: none; border-left: 1px solid var(--border); }
+.panel.main  { border-right: 1px solid var(--border); background: var(--bg0); }
+
+.panel-title {
+  height: var(--panel-h);
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 14px;
+  font-family: 'Orbitron', monospace;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 3px; color: var(--text-dim);
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+.panel-title .dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--cyan); box-shadow: 0 0 6px var(--cyan);
+}
+
+.panel-body { flex: 1; overflow-y: auto; padding: 10px; }
+
+/* ── Drone Cards ─────────────────────────────────────────── */
+.drone-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color .2s, background .2s;
+  position: relative;
+  overflow: hidden;
+}
+.drone-card::before {
+  content: '';
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--text-dim);
+  transition: background .2s;
+}
+.drone-card.online::before  { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.drone-card.degraded::before{ background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.drone-card.offline::before { background: var(--red);   box-shadow: 0 0 8px var(--red); }
+.drone-card.selected { border-color: var(--cyan); background: var(--bg3); }
+.drone-card:hover { border-color: var(--cyan); }
+
+.drone-head {
+  display: flex; align-items: center;
+  padding: 8px 10px 6px 14px; gap: 8px;
+}
+.drone-name { font-weight: 700; font-size: 13px; flex: 1; }
+.drone-id { font-family: 'Share Tech Mono', monospace; font-size: 10px; color: var(--text-dim); }
+.badge {
+  font-size: 9px; font-weight: 700; letter-spacing: 1px;
+  padding: 2px 6px; border-radius: 2px; text-transform: uppercase;
+}
+.badge.online  { background: rgba(0,255,136,.12); color: var(--green); border: 1px solid var(--green-d); }
+.badge.degraded{ background: rgba(255,176,0,.12);  color: var(--amber); border: 1px solid var(--amber); }
+.badge.offline { background: rgba(255,59,92,.12);  color: var(--red);   border: 1px solid var(--red); }
+
+.drone-channels { padding: 0 10px 8px 14px; display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-pill {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px; padding: 2px 6px; border-radius: 2px;
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--cyan);
+}
+
+.drone-metrics {
+  display: grid; grid-template-columns: repeat(3,1fr);
+  padding: 4px 14px 8px;
+  gap: 4px;
+}
+.metric { display: flex; flex-direction: column; }
+.metric-val { font-family: 'Share Tech Mono', monospace; font-size: 12px; color: var(--text); }
+.metric-lbl { font-size: 9px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; }
+
+/* ── Center: RF Visualizer + Controls ────────────────────── */
+.rf-viz {
+  padding: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.rf-canvas-wrap {
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 12px;
+  position: relative;
+}
+.rf-canvas-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px; letter-spacing: 3px; color: var(--text-dim);
+  margin-bottom: 8px;
+}
+canvas#rfChart {
+  width: 100%; height: 140px; display: block;
+}
+
+/* ── Command Console ─────────────────────────────────────── */
+.cmd-console {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(4,1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cmd-btn {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: 'Orbitron', monospace;
+  font-size: 9px; font-weight: 700;
+  letter-spacing: 2px;
+  padding: 10px 6px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all .15s;
+  text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.cmd-btn:hover {
+  background: var(--bg3);
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 12px rgba(0,212,255,.15);
+}
+.cmd-btn:active { transform: scale(.97); }
+.cmd-btn.danger:hover { border-color: var(--red); color: var(--red); box-shadow: 0 0 12px rgba(255,59,92,.2); }
+.cmd-btn.success:hover{ border-color: var(--green); color: var(--green); box-shadow: 0 0 12px rgba(0,255,136,.2); }
+.cmd-icon { font-size: 18px; }
+
+.joystick-row {
+  display: flex; gap: 12px; align-items: flex-start;
+}
+
+.joystick-wrap {
+  flex-shrink: 0;
+}
+.joystick-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 8px; letter-spacing: 2px; color: var(--text-dim);
+  text-align: center; margin-bottom: 4px;
+}
+.joystick {
+  width: 100px; height: 100px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  position: relative;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.joystick::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(circle at center, rgba(0,212,255,.05), transparent 70%);
+}
+.joystick-h, .joystick-v {
+  position: absolute; background: rgba(30,51,82,.6);
+}
+.joystick-h { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
+.joystick-v { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+.joystick-thumb {
+  position: absolute; width: 22px; height: 22px;
+  background: var(--cyan);
+  border-radius: 50%;
+  top: 50%; left: 50%;
+  transform: translate(-50%,-50%);
+  box-shadow: 0 0 14px var(--cyan);
+  cursor: grab;
+  transition: transform .05s;
+  pointer-events: none;
+}
+.joystick-thumb.active { cursor: grabbing; }
+
+.throttle-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.throttle-label { font-family: 'Orbitron', monospace; font-size: 8px; letter-spacing: 2px; color: var(--text-dim); }
+.throttle-track {
+  width: 28px; height: 100px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 3px;
+  position: relative; cursor: ns-resize;
+}
+.throttle-fill {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: linear-gradient(to top, var(--green-d), var(--green));
+  border-radius: 2px;
+  transition: height .1s;
+  height: 0%;
+}
+.throttle-val {
+  font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--green);
+}
+
+.cmd-fields { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.field-group { display: flex; flex-direction: column; gap: 3px; }
+.field-label { font-size: 9px; color: var(--text-dim); letter-spacing: 1.5px; text-transform: uppercase; }
+.field-val {
+  font-family: 'Share Tech Mono', monospace; font-size: 16px;
+  color: var(--text); background: var(--bg2);
+  border: 1px solid var(--border); border-radius: 3px;
+  padding: 5px 8px; text-align: right;
+}
+
+/* ── Log ─────────────────────────────────────────────────── */
+.log-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.log-body {
+  flex: 1; overflow-y: auto; padding: 8px 12px;
+  font-family: 'Share Tech Mono', monospace; font-size: 11px;
+  line-height: 1.6;
+}
+.log-entry { border-bottom: 1px solid rgba(30,51,82,.4); padding: 3px 0; }
+.log-time { color: var(--text-dim); margin-right: 8px; }
+.log-type { margin-right: 6px; }
+.log-type.cmd     { color: var(--cyan); }
+.log-type.reg     { color: var(--green); }
+.log-type.disc    { color: var(--red); }
+.log-type.hop     { color: var(--purple); }
+.log-type.warn    { color: var(--amber); }
+.log-msg { color: var(--text); }
+
+/* ── Right Panel: RF Channels ────────────────────────────── */
+.ch-list { padding: 8px; }
+.ch-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+}
+.ch-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.ch-freq { font-family: 'Share Tech Mono', monospace; font-size: 13px; color: var(--cyan); }
+.ch-band { font-size: 9px; color: var(--text-dim); }
+.ch-mod  { font-size: 9px; padding: 1px 5px; border: 1px solid var(--purple); color: var(--purple); border-radius: 2px; }
+
+.signal-bar {
+  height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; margin-bottom: 3px;
+}
+.signal-fill {
+  height: 100%; border-radius: 2px;
+  background: linear-gradient(to right, var(--red), var(--amber), var(--green));
+  transition: width .4s;
+}
+
+.ch-stats { display: flex; gap: 12px; }
+.ch-stat { display: flex; flex-direction: column; }
+.ch-stat-val { font-family: 'Share Tech Mono', monospace; font-size: 11px; }
+.ch-stat-lbl { font-size: 8px; color: var(--text-dim); letter-spacing: 1px; text-transform: uppercase; }
+
+/* ── Freq Hop Button ─────────────────────────────────────── */
+.hop-btn {
+  display: block; width: 100%; margin-top: 10px;
+  background: linear-gradient(135deg, var(--bg2), var(--bg3));
+  border: 1px solid var(--purple);
+  border-radius: 3px;
+  color: var(--purple);
+  font-family: 'Orbitron', monospace;
+  font-size: 9px; font-weight: 700; letter-spacing: 3px;
+  padding: 10px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: all .2s;
+  text-align: center;
+}
+.hop-btn:hover { background: rgba(176,96,255,.15); box-shadow: 0 0 16px rgba(176,96,255,.3); }
+
+/* ── Animations ──────────────────────────────────────────── */
+@keyframes fadeIn { from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none} }
+.drone-card { animation: fadeIn .3s ease; }
+
+/* ── Empty state ─────────────────────────────────────────── */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  height: 200px; color: var(--text-dim);
+  font-family: 'Share Tech Mono', monospace; font-size: 11px;
+  text-align: center; gap: 10px;
+}
+.empty-icon { font-size: 36px; opacity: .3; }
+
+/* ── Broadcast bar ───────────────────────────────────────── */
+.broadcast-bar {
+  background: var(--bg2); border-top: 1px solid var(--border);
+  display: flex; gap: 8px; align-items: center;
+  padding: 8px 20px;
+  flex-shrink: 0;
+}
+.target-select {
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--text); font-family: 'Share Tech Mono', monospace;
+  font-size: 11px; padding: 5px 8px; border-radius: 3px;
+}
+.broadcast-label { font-size: 10px; color: var(--text-dim); letter-spacing: 2px; text-transform: uppercase; }
+.ping-btn {
+  margin-left: auto;
+  background: var(--bg3); border: 1px solid var(--border);
+  color: var(--cyan); font-family: 'Orbitron', monospace;
+  font-size: 9px; font-weight: 700; letter-spacing: 2px;
+  padding: 5px 12px; border-radius: 3px; cursor: pointer;
+  transition: all .2s; text-transform: uppercase;
+}
+.ping-btn:hover { border-color: var(--cyan); box-shadow: 0 0 10px rgba(0,212,255,.2); }
+</style>
+</head>
+<body>
+
+<!-- ── HEADER ───────────────────────────────────────────── -->
+<header>
+  <div class="logo">Drone<span>RF</span></div>
+
+  <div class="header-stats">
+    <div class="hstat">
+      <div class="hstat-val" id="h-drones">0</div>
+      <div class="hstat-label">Drones Online</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="h-channels">0</div>
+      <div class="hstat-label">RF Channels</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="h-commands">0</div>
+      <div class="hstat-label">Commands Sent</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="h-capacity">0%</div>
+      <div class="hstat-label">Capacity Used</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="h-uptime">00:00</div>
+      <div class="hstat-label">Uptime</div>
+    </div>
+  </div>
+
+  <div class="conn-status">
+    <span class="conn-dot" id="connDot"></span>
+    <span id="connLabel">DISCONNECTED</span>
+  </div>
+</header>
+
+<!-- ── APP GRID ─────────────────────────────────────────── -->
+<div class="app">
+
+  <!-- Left: Drone list -->
+  <div class="panel">
+    <div class="panel-title"><span class="dot"></span>Drone Fleet</div>
+    <div class="panel-body" id="droneList">
+      <div class="empty-state">
+        <div class="empty-icon">🛸</div>
+        <div>No drones connected</div>
+        <div>Start drone_client.py to connect</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center: Visualizer + Controls -->
+  <div class="panel main" style="display:flex;flex-direction:column;overflow:hidden;">
+
+    <!-- RF Spectrum -->
+    <div class="rf-viz">
+      <div class="rf-canvas-wrap">
+        <div class="rf-canvas-title">RF SPECTRUM — AGGREGATED VIEW</div>
+        <canvas id="rfChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Commands -->
+    <div class="cmd-console">
+      <div class="cmd-grid">
+        <button class="cmd-btn success" onclick="sendCmd('TAKEOFF',{altitude_m:10})">
+          <span class="cmd-icon">🚀</span>TAKEOFF
+        </button>
+        <button class="cmd-btn" onclick="sendCmd('HOVER',{})">
+          <span class="cmd-icon">⏸</span>HOVER
+        </button>
+        <button class="cmd-btn danger" onclick="sendCmd('LAND',{})">
+          <span class="cmd-icon">🛬</span>LAND
+        </button>
+        <button class="cmd-btn danger" onclick="sendCmd('RTH',{})">
+          <span class="cmd-icon">🏠</span>RTH
+        </button>
+        <button class="cmd-btn" onclick="sendCmd('YAW',{degrees:45})">
+          <span class="cmd-icon">↩</span>YAW L
+        </button>
+        <button class="cmd-btn" onclick="sendCmd('YAW',{degrees:-45})">
+          <span class="cmd-icon">↪</span>YAW R
+        </button>
+        <button class="cmd-btn" onclick="triggerHop()">
+          <span class="cmd-icon">📡</span>FREQ HOP
+        </button>
+        <button class="cmd-btn" onclick="sendCmd('PING',{ts:Date.now()})">
+          <span class="cmd-icon">🔔</span>PING ALL
+        </button>
+      </div>
+
+      <div class="joystick-row">
+        <div class="joystick-wrap">
+          <div class="joystick-label">PITCH / ROLL</div>
+          <div class="joystick" id="joyLeft">
+            <div class="joystick-h"></div>
+            <div class="joystick-v"></div>
+            <div class="joystick-thumb" id="joyLeftThumb"></div>
+          </div>
+        </div>
+
+        <div class="throttle-wrap">
+          <div class="throttle-label">THR</div>
+          <div class="throttle-track" id="throttleTrack">
+            <div class="throttle-fill" id="throttleFill"></div>
+          </div>
+          <div class="throttle-val" id="throttleVal">0%</div>
+        </div>
+
+        <div class="cmd-fields">
+          <div class="field-group">
+            <div class="field-label">Pitch (°)</div>
+            <div class="field-val" id="fPitch">0.0</div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">Roll (°)</div>
+            <div class="field-val" id="fRoll">0.0</div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">Alt (m)</div>
+            <div class="field-val" id="fAlt">—</div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">Speed (m/s)</div>
+            <div class="field-val" id="fSpeed">—</div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">Battery</div>
+            <div class="field-val" id="fBatt">—</div>
+          </div>
+          <div class="field-group">
+            <div class="field-label">Heading</div>
+            <div class="field-val" id="fHead">—</div>
+          </div>
+        </div>
+
+        <div class="joystick-wrap">
+          <div class="joystick-label">YAW / THR</div>
+          <div class="joystick" id="joyRight">
+            <div class="joystick-h"></div>
+            <div class="joystick-v"></div>
+            <div class="joystick-thumb" id="joyRightThumb"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Broadcast bar -->
+    <div class="broadcast-bar">
+      <div class="broadcast-label">Target:</div>
+      <select class="target-select" id="targetSelect">
+        <option value="all">All Drones</option>
+      </select>
+      <button class="ping-btn" onclick="sendCmd('STATUS_REQUEST',{})">STATUS</button>
+      <button class="ping-btn" onclick="triggerHop()">HOP ALL</button>
+    </div>
+
+    <!-- Command Log -->
+    <div class="log-panel">
+      <div class="panel-title"><span class="dot"></span>Event Log</div>
+      <div class="log-body" id="logBody"></div>
+    </div>
+  </div>
+
+  <!-- Right: RF channels -->
+  <div class="panel right">
+    <div class="panel-title"><span class="dot"></span>RF Channels</div>
+    <div class="panel-body" id="chList">
+      <div class="empty-state">
+        <div class="empty-icon">📡</div>
+        <div>Select a drone to view<br>its RF channels</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── SCRIPT ────────────────────────────────────────────── -->
+<script>
+// ── State ───────────────────────────────────────────────────
+const state = {
+  drones: {},
+  selectedDrone: null,
+  ws: null,
+  totalCommands: 0,
+  pitch: 0, roll: 0, throttle: 0,
+};
+
+// ── WebSocket ────────────────────────────────────────────────
+const WS_URL = `ws://${location.hostname || 'localhost'}:8765/dashboard`;
+const API_URL = `http://${location.hostname || 'localhost'}:5000/api`;
+
+function connect() {
+  const ws = new WebSocket(WS_URL);
+  state.ws = ws;
+
+  ws.onopen = () => {
+    setConn(true);
+    log_('conn', 'CON', 'Connected to DroneRF Aggregator');
+  };
+  ws.onclose = () => {
+    setConn(false);
+    log_('warn', 'DIS', 'Connection lost — retrying…');
+    setTimeout(connect, 3000);
+  };
+  ws.onmessage = ({data}) => {
+    try { handleMsg(JSON.parse(data)); }
+    catch(e) { console.error(e); }
+  };
+}
+
+function handleMsg(msg) {
+  switch (msg.type) {
+    case 'state_snapshot':
+      applyState(msg.state);
+      break;
+    case 'stats_update':
+      applyStats(msg.state);
+      break;
+    case 'drone_registered':
+      state.drones[msg.drone.drone_id] = msg.drone;
+      renderDroneList();
+      refreshTargetSelect();
+      log_('reg', 'REG', `${msg.drone.name} connected — ${msg.drone.channel_count} RF channels`);
+      break;
+    case 'drone_disconnected':
+      delete state.drones[msg.drone_id];
+      if (state.selectedDrone === msg.drone_id) state.selectedDrone = null;
+      renderDroneList();
+      renderChannels();
+      refreshTargetSelect();
+      log_('disc', 'DIS', `Drone ${msg.drone_id} disconnected`);
+      break;
+    case 'heartbeat':
+      if (state.drones[msg.drone_id])
+        state.drones[msg.drone_id].last_heartbeat = msg.timestamp;
+      break;
+    case 'telemetry':
+      if (state.drones[msg.drone_id]) {
+        state.drones[msg.drone_id].telemetry = msg.data;
+        if (msg.drone_id === state.selectedDrone) updateTelemetryFields(msg.data);
+      }
+      break;
+    case 'command_dispatched':
+      state.totalCommands++;
+      log_('cmd', 'CMD',
+        `${msg.cmd.command_type} → ${msg.cmd.target_count} drones [${msg.cmd.cmd_id}]`);
+      break;
+    case 'status_change':
+      if (state.drones[msg.drone_id]) {
+        state.drones[msg.drone_id].status = msg.status;
+        renderDroneList();
+      }
+      break;
+  }
+}
+
+function applyState(s) {
+  state.drones = {};
+  (s.drones || []).forEach(d => state.drones[d.drone_id] = d);
+  applyStats(s);
+  renderDroneList();
+  refreshTargetSelect();
+  renderRFChart();
+}
+
+function applyStats(s) {
+  document.getElementById('h-drones').textContent = s.online_drones ?? 0;
+  document.getElementById('h-channels').textContent = s.total_rf_channels ?? 0;
+  document.getElementById('h-commands').textContent = s.total_commands_sent ?? 0;
+  const cap = Math.round(((s.total_drones ?? 0) / 100) * 100);
+  document.getElementById('h-capacity').textContent = `${cap}%`;
+  const el = document.getElementById('h-capacity');
+  el.className = 'hstat-val' + (cap > 80 ? ' alert' : cap > 50 ? ' warn' : '');
+  const up = s.server_uptime ?? 0;
+  const m = String(Math.floor(up/60)).padStart(2,'0');
+  const sec = String(Math.floor(up%60)).padStart(2,'0');
+  document.getElementById('h-uptime').textContent = `${m}:${sec}`;
+  renderRFChart();
+}
+
+// ── Drone List ───────────────────────────────────────────────
+function renderDroneList() {
+  const el = document.getElementById('droneList');
+  const drones = Object.values(state.drones);
+  if (!drones.length) {
+    el.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">🛸</div>
+      <div>No drones connected</div>
+      <div style="font-size:10px;margin-top:4px">Start drone_client.py to connect</div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = drones.map(d => `
+    <div class="drone-card ${d.status} ${state.selectedDrone===d.drone_id?'selected':''}"
+         onclick="selectDrone('${d.drone_id}')">
+      <div class="drone-head">
+        <div class="drone-name">${d.name}</div>
+        <div class="drone-id">${d.drone_id}</div>
+        <div class="badge ${d.status}">${d.status}</div>
+      </div>
+      <div class="drone-channels">
+        ${(d.rf_channels||[]).slice(0,5).map(ch =>
+          `<div class="ch-pill">${ch.frequency_mhz.toFixed(1)} MHz</div>`
+        ).join('')}
+        ${d.rf_channels.length > 5 ? `<div class="ch-pill">+${d.rf_channels.length-5}</div>` : ''}
+      </div>
+      <div class="drone-metrics">
+        <div class="metric">
+          <div class="metric-val">${d.channel_count}</div>
+          <div class="metric-lbl">Channels</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val">${d.telemetry?.altitude_m?.toFixed(1) ?? '—'}</div>
+          <div class="metric-lbl">Alt (m)</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val">${d.telemetry?.battery_pct?.toFixed(0) ?? '—'}%</div>
+          <div class="metric-lbl">Battery</div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function selectDrone(id) {
+  state.selectedDrone = (state.selectedDrone === id) ? null : id;
+  renderDroneList();
+  renderChannels();
+  if (state.drones[id]) updateTelemetryFields(state.drones[id].telemetry || {});
+}
+
+// ── RF Channels ──────────────────────────────────────────────
+function renderChannels() {
+  const el = document.getElementById('chList');
+  const drone = state.drones[state.selectedDrone];
+  if (!drone) {
+    el.innerHTML = `<div class="empty-state">
+      <div class="empty-icon">📡</div><div>Select a drone to view<br>its RF channels</div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = drone.rf_channels.map(ch => {
+    const rssiPct = Math.round(((ch.rssi_dbm + 100) / 60) * 100);
+    const snrPct = Math.round((ch.snr_db / 40) * 100);
+    return `<div class="ch-card">
+      <div class="ch-header">
+        <div class="ch-freq">${ch.frequency_mhz.toFixed(2)} <small style="font-size:9px;color:var(--text-dim)">MHz</small></div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <div class="ch-band">${ch.band}</div>
+          <div class="ch-mod">${ch.modulation}</div>
+        </div>
+      </div>
+      <div style="margin-bottom:3px;font-size:9px;color:var(--text-dim)">RSSI</div>
+      <div class="signal-bar"><div class="signal-fill" style="width:${Math.max(0,Math.min(100,rssiPct))}%"></div></div>
+      <div style="margin:4px 0 3px;font-size:9px;color:var(--text-dim)">SNR</div>
+      <div class="signal-bar"><div class="signal-fill" style="width:${Math.max(0,Math.min(100,snrPct))}%"></div></div>
+      <div class="ch-stats" style="margin-top:6px">
+        <div class="ch-stat">
+          <div class="ch-stat-val" style="color:var(--amber)">${ch.rssi_dbm.toFixed(1)}</div>
+          <div class="ch-stat-lbl">RSSI dBm</div>
+        </div>
+        <div class="ch-stat">
+          <div class="ch-stat-val" style="color:var(--green)">${ch.snr_db.toFixed(1)}</div>
+          <div class="ch-stat-lbl">SNR dB</div>
+        </div>
+        <div class="ch-stat">
+          <div class="ch-stat-val">${(ch.bandwidth_hz/1e6).toFixed(1)}</div>
+          <div class="ch-stat-lbl">BW MHz</div>
+        </div>
+        <div class="ch-stat">
+          <div class="ch-stat-val">${ch.power_dbm.toFixed(1)}</div>
+          <div class="ch-stat-lbl">TX dBm</div>
+        </div>
+      </div>
+    </div>`;
+  }).join('') + `<button class="hop-btn" onclick="triggerHop('${drone.drone_id}')">⚡ FREQ HOP THIS DRONE</button>`;
+}
+
+// ── RF Spectrum Chart ────────────────────────────────────────
+const rfCanvas = document.getElementById('rfChart');
+const rfCtx = rfCanvas.getContext('2d');
+
+function renderRFChart() {
+  const W = rfCanvas.offsetWidth || 600;
+  const H = 140;
+  rfCanvas.width = W; rfCanvas.height = H;
+  const ctx = rfCtx;
+  ctx.clearRect(0,0,W,H);
+
+  // Background grid
+  ctx.strokeStyle = 'rgba(30,51,82,0.5)'; ctx.lineWidth = 1;
+  for (let x=0; x<W; x+=W/10) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y=0; y<H; y+=H/4)  { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // Freq range 400MHz – 6000MHz
+  const FMIN = 400, FMAX = 6000;
+  const freqToX = f => (f - FMIN) / (FMAX - FMIN) * W;
+
+  // Axis labels
+  ctx.fillStyle = 'rgba(74,106,138,0.8)'; ctx.font = '9px Share Tech Mono';
+  [433,868,915,1200,2400,5800].forEach(f => {
+    const x = freqToX(f);
+    ctx.fillText(`${f}`, x+2, H-2);
+  });
+
+  // Draw each drone's channels
+  const drones = Object.values(state.drones);
+  const colors = ['#00d4ff','#00ff88','#b060ff','#ffb000','#ff3b5c','#00c9a7','#ffd700'];
+
+  drones.forEach((drone, di) => {
+    const color = colors[di % colors.length];
+    drone.rf_channels.forEach(ch => {
+      const x = freqToX(ch.frequency_mhz);
+      const bwPx = (ch.bandwidth_hz / 1e6) / (FMAX - FMIN) * W;
+      const strength = (ch.rssi_dbm + 100) / 60; // 0–1
+      const barH = 8 + strength * (H * 0.7);
+
+      // Fill
+      const grad = ctx.createLinearGradient(0, H, 0, H - barH);
+      grad.addColorStop(0, color + '80');
+      grad.addColorStop(1, color + '10');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x - bwPx/2, H - barH, bwPx, barH);
+
+      // Peak line
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x - bwPx/2, H - barH); ctx.lineTo(x + bwPx/2, H - barH); ctx.stroke();
+    });
+  });
+}
+
+// ── Telemetry ────────────────────────────────────────────────
+function updateTelemetryFields(t) {
+  document.getElementById('fAlt').textContent   = t.altitude_m   != null ? t.altitude_m.toFixed(1)   : '—';
+  document.getElementById('fSpeed').textContent = t.speed_ms     != null ? t.speed_ms.toFixed(1)     : '—';
+  document.getElementById('fBatt').textContent  = t.battery_pct  != null ? t.battery_pct.toFixed(0)+'%' : '—';
+  document.getElementById('fHead').textContent  = t.heading_deg  != null ? t.heading_deg.toFixed(0)+'°' : '—';
+}
+
+// ── Commands ─────────────────────────────────────────────────
+async function sendCmd(type, payload) {
+  const target = document.getElementById('targetSelect').value;
+  const body = {
+    command_type: type,
+    payload,
+    target_drones: target === 'all' ? null : [target],
+  };
+  try {
+    await fetch(`${API_URL}/command`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    });
+  } catch(e) {
+    log_('warn','ERR',`API unreachable: ${e.message}`);
+  }
+}
+
+async function triggerHop(droneId) {
+  try {
+    await fetch(`${API_URL}/freq_hop`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({drone_id: droneId || null}),
+    });
+    log_('hop','HOP', droneId ? `Freq hop triggered for ${droneId}` : 'Freq hop triggered for all drones');
+  } catch(e) {
+    log_('warn','ERR',`Freq hop failed: ${e.message}`);
+  }
+}
+
+// ── Log ──────────────────────────────────────────────────────
+const MAX_LOG = 200;
+const logLines = [];
+
+function log_(cls, type, msg) {
+  const now = new Date();
+  const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  logLines.unshift({cls, type, msg, t});
+  if (logLines.length > MAX_LOG) logLines.pop();
+  const el = document.getElementById('logBody');
+  el.innerHTML = logLines.map(l => `
+    <div class="log-entry">
+      <span class="log-time">${l.t}</span>
+      <span class="log-type ${l.cls}">[${l.type}]</span>
+      <span class="log-msg">${l.msg}</span>
+    </div>
+  `).join('');
+}
+
+// ── Target select ────────────────────────────────────────────
+function refreshTargetSelect() {
+  const sel = document.getElementById('targetSelect');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="all">All Drones</option>' +
+    Object.values(state.drones).map(d =>
+      `<option value="${d.drone_id}">${d.name}</option>`
+    ).join('');
+  sel.value = cur;
+}
+
+// ── Joystick ─────────────────────────────────────────────────
+function initJoystick(containerId, thumbId, onChange) {
+  const el = document.getElementById(containerId);
+  const thumb = document.getElementById(thumbId);
+  let dragging = false, cx=0, cy=0;
+
+  el.addEventListener('mousedown', e => {
+    dragging = true; thumb.classList.add('active');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const r = el.getBoundingClientRect();
+    const hw = r.width/2, hh = r.height/2;
+    let dx = e.clientX - r.left - hw;
+    let dy = e.clientY - r.top  - hh;
+    const dist = Math.sqrt(dx*dx+dy*dy);
+    const maxR = hw - 12;
+    if (dist > maxR) { dx = dx/dist*maxR; dy = dy/dist*maxR; }
+    cx = dx/maxR; cy = dy/maxR;
+    thumb.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    onChange(cx, cy);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return; dragging = false;
+    thumb.classList.remove('active');
+    cx = cy = 0;
+    thumb.style.transform = 'translate(-50%,-50%)';
+    onChange(0, 0);
+  });
+}
+
+// Left stick: pitch/roll
+initJoystick('joyLeft','joyLeftThumb', (x, y) => {
+  state.roll = x * 30; state.pitch = -y * 30;
+  document.getElementById('fPitch').textContent = state.pitch.toFixed(1);
+  document.getElementById('fRoll').textContent  = state.roll.toFixed(1);
+  sendCmd('PITCH', {delta: -y * 0.5});
+  sendCmd('ROLL',  {delta:  x * 0.5});
+});
+
+// Right stick: yaw/throttle
+initJoystick('joyRight','joyRightThumb', (x, y) => {
+  const thr = Math.round((-y + 1) / 2 * 100);
+  document.getElementById('throttleFill').style.height = thr + '%';
+  document.getElementById('throttleVal').textContent = thr + '%';
+  if (Math.abs(x) > 0.05) sendCmd('YAW', {degrees: x * 15});
+  if (Math.abs(y) > 0.05) sendCmd('THROTTLE', {delta_m: -y * 0.5});
+});
+
+// ── Throttle Track ───────────────────────────────────────────
+const track = document.getElementById('throttleTrack');
+let tDragging = false;
+track.addEventListener('mousedown', () => tDragging = true);
+window.addEventListener('mouseup',  () => tDragging = false);
+window.addEventListener('mousemove', e => {
+  if (!tDragging) return;
+  const r = track.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height));
+  document.getElementById('throttleFill').style.height = (pct*100) + '%';
+  document.getElementById('throttleVal').textContent = Math.round(pct*100) + '%';
+  sendCmd('THROTTLE', {delta_m: pct * 0.5});
+});
+
+// ── Connectivity ─────────────────────────────────────────────
+function setConn(on) {
+  document.getElementById('connDot').className = 'conn-dot' + (on?' online':'');
+  document.getElementById('connLabel').textContent = on ? 'CONNECTED' : 'DISCONNECTED';
+}
+
+// ── Init ─────────────────────────────────────────────────────
+connect();
+window.addEventListener('resize', renderRFChart);
+
+// Refresh RF chart every second with simulated fluctuation
+setInterval(() => {
+  Object.values(state.drones).forEach(drone => {
+    drone.rf_channels.forEach(ch => {
+      ch.rssi_dbm = Math.max(-95, Math.min(-40, ch.rssi_dbm + (Math.random()-.5)*1.5));
+      ch.snr_db   = Math.max(3,   Math.min(40,  ch.snr_db   + (Math.random()-.5)*0.8));
+    });
+  });
+  renderRFChart();
+  if (state.selectedDrone) renderChannels();
+}, 1000);
+</script>
+</body>
+</html>
